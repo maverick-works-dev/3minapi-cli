@@ -42,6 +42,14 @@ those workers. Every command below works from any folder and takes \`--json\` fo
 - **\`package.json\`** — only when a worker needs a library. \`npm init -y\` writes \`"type": "commonjs"\`, which
   breaks \`.js\`/\`.ts\` workers that use \`export\`: keep workers as \`.mjs\`/\`.mts\`, or set \`"type": "module"\`.
 
+## Log in
+
+Run \`${BIN} login\` yourself when \`${BIN} status\` says this machine is not logged in. It prints an approval link
+(over SSH or without a display, a link and a code for another device) and waits up to 15 minutes. Pass the link — and
+the code, if there is one — to the user exactly as printed, ask them to approve it in their browser, and keep the
+command running until it exits. If the machine is already logged in it exits at once without changing anything.
+With \`--json\`, the first line (\`"event":"login_pending"\`) carries the link before the result.
+
 ## Run
 
 | Command | Use |
@@ -62,8 +70,8 @@ Handler code and \`${DOTENV_FILE}\` edits apply to the next task with no reload.
 
 ## Do not touch
 
-- **\`${CREDENTIALS_FILE}\`** (the host token) — never read, print or copy it. The user runs \`${BIN} login\` and types
-  the token at its masked prompt; never ask for the token in the chat.
+- **\`${CREDENTIALS_FILE}\`** (the host token) — never read, print or copy it. \`${BIN} login\` saves it after the
+  user approves in the browser; never ask for the token in the chat.
 - **\`${CONTROL_DB_FILE}\`, \`runner.*\`, \`${PROJECT_RECORD_FILE}\`** — internal state. Use \`${BIN} tasks prune\` to clear history.
 - **\`${LOCAL_SERVER_TOKEN_FILE}\`** — only for a local script that calls \`${BIN} start --serve\`.
 - **Tables starting with \`${RESULT_TABLE_PREFIX}\` in \`${USER_DB_FILE}\`** — read them, never write them.

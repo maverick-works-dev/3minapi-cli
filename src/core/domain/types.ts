@@ -134,6 +134,8 @@ export interface CommandContext {
 	 * of exiting; the second forces exit. Other commands exit with 130 on the first signal.
 	 */
 	claimInterrupt(): void;
+	/** Opens a URL in the default browser; false if it could not be launched. Tests pass a recorder */
+	openBrowser(url: string): Promise<boolean>;
 	/**
 	 * Changes the process working directory — `start` and `worker run` point worker threads' cwd at the project folder
 	 * (worker threads share the process cwd). Tests pass a no-op
@@ -161,6 +163,8 @@ export interface OutputPort {
 	/** Style for stderr */
 	readonly err: Style;
 	result(data: unknown, text?: string): void;
+	/** `--json` only: one progress line before the result */
+	event(data: unknown): void;
 	print(text: string): void;
 	/** stderr without a newline (prompt) */
 	prompt(text: string): void;

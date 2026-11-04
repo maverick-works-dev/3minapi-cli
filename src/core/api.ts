@@ -16,7 +16,11 @@ import {
 	ENV,
 	StopError,
 	isStopCode,
+	type AuthorizeRequest,
+	type AuthorizeResponse,
 	type DeleteWorkerResponse,
+	type DeviceCodeRequest,
+	type DeviceCodeResponse,
 	type HostCli,
 	type HostResponse,
 	type PullResponse,
@@ -24,7 +28,9 @@ import {
 	type ReportBody,
 	type ServerErrorCode,
 	type SyncWorkersRequest,
-	type SyncWorkersResponse
+	type SyncWorkersResponse,
+	type TokenRequest,
+	type TokenResponse
 } from './domain/index.ts';
 import { stripControl } from './text.ts';
 
@@ -155,15 +161,36 @@ export class ApiClient {
 		return this.request<ReportAccepted>('POST', target.href, body);
 	}
 
-	private async request<T>(method: string, url: string, payload?: unknown): Promise<T> {
+	/**
+	 * Browser login routes (docs/design/14_cli_host.md §3-6) — unauthenticated and not counted against quota.
+	 * Login error codes arrive as ApiError(code), never as a stop; only the version gate (`cli_outdated`) stops.
+	 */
+	loginAuthorize(body: AuthorizeRequest): Promise<AuthorizeResponse> {
+		return this.request('POST', this.opts.apiUrl + '/api/v1/cli/authorize', body, false);
+	}
+
+	loginDevice(body: DeviceCodeRequest): Promise<DeviceCodeResponse> {
+		return this.request('POST', this.opts.apiUrl + '/api/v1/cli/device', body, false);
+	}
+
+	loginToken(body: TokenRequest): Promise<TokenResponse> {
+		return this.request('POST', this.opts.apiUrl + '/api/v1/cli/token', body, false);
+	}
+
+	private async request<T>(
+		method: string,
+		url: string,
+		payload?: unknown,
+		auth = true
+	): Promise<T> {
 		if (this.stop) throw this.stop;
 		const signals = [AbortSignal.timeout(API_TIMEOUT_MS)];
 		if (this.opts.signal) signals.push(this.opts.signal);
 		const headers: Record<string, string> = {
-			authorization: `Bearer ${this.opts.token}`,
 			accept: 'application/json',
 			'user-agent': this.opts.userAgent
 		};
+		if (auth) headers.authorization = `Bearer ${this.opts.token}`;
 		if (payload !== undefined) headers['content-type'] = 'application/json';
 		let res: Response;
 		let text: string;

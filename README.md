@@ -20,19 +20,22 @@ npm install -g @3minapi/cli
 
 ## Quick start
 
-1. **Create a host token** on the dashboard: [3minapi.com/dashboard/tasks/local](https://3minapi.com/dashboard/tasks/local).
-   It is shown once.
-2. **Log in** — the prompt is masked; the token is saved only on this machine.
+1. **Log in** — prints an approval link and opens it in your browser. Approve it while signed in to 3Min API;
+   the token is sent straight to this machine and saved there. Over SSH or without a display it prints a link and a
+   code to approve on another device (`--device` forces this).
    ```sh
    3minapi login
    ```
-3. **Create the project** (default `~/3minapi`) and a worker:
+   For CI, create a host token on the dashboard
+   ([3minapi.com/dashboard/tasks/local](https://3minapi.com/dashboard/tasks/local)) and pipe it in:
+   `echo "$TOKEN" | 3minapi login --with-token`.
+2. **Create the project** (default `~/3minapi`) and a worker:
    ```sh
    3minapi init
    3minapi worker new hello
    3minapi worker run hello --input '{"message":"hi"}'   # runs locally, no API calls
    ```
-4. **Start the host** — registers the workers and runs tasks until stopped:
+3. **Start the host** — registers the workers and runs tasks until stopped:
    ```sh
    3minapi start            # or: 3minapi start --detach, then 3minapi stop
    ```
@@ -65,7 +68,8 @@ printed by:
 3minapi guide
 ```
 
-Every command takes `--json` for machine-readable output. Log in yourself — never paste the host token into a chat.
+Every command takes `--json` for machine-readable output. An agent may run `3minapi login` and pass the printed
+link (and code) to you to approve — the host token itself never belongs in a chat.
 
 ## Update
 

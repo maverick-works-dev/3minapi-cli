@@ -17,6 +17,7 @@ import {
 	type InputStream,
 	type OptionValues
 } from './core/domain/index.ts';
+import { openBrowser } from './core/open-browser.ts';
 import { Output, type Stream } from './core/output.ts';
 import { resolveDirs } from './core/paths.ts';
 import { resolveProject, writeProjectRecord } from './core/project.ts';
@@ -45,6 +46,8 @@ export interface Io {
 	signal?: AbortSignal;
 	/** CommandContext.claimInterrupt — supplied by bin.ts */
 	claimInterrupt?: () => void;
+	/** CommandContext.openBrowser — defaults to core/open-browser.ts. Tests pass a recorder so no browser opens */
+	openBrowser?: (url: string) => Promise<boolean>;
 	/** CommandContext.chdir — defaults to process.chdir. Tests running in the same process pass one that does not change it */
 	chdir?: (dir: string) => void;
 }
@@ -169,6 +172,7 @@ async function dispatch(argv: string[], io: Io, out: Output): Promise<ExitCode> 
 		now: io.now ?? Date.now,
 		signal: io.signal ?? new AbortController().signal,
 		claimInterrupt: () => io.claimInterrupt?.(),
+		openBrowser: io.openBrowser ?? ((url) => openBrowser(url, io.platform)),
 		chdir: io.chdir ?? ((dir) => process.chdir(dir)),
 		loadConfig: () => {
 			const config = loadConfig({

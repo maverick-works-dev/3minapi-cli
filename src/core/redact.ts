@@ -9,7 +9,7 @@ export const REDACTED = '<redacted>';
 
 /** Values of fields with these names (case-insensitive, substring match) are redacted whole */
 const SECRET_KEY =
-	/authorization|token|secret|password|passwd|api[-_]?key|signature|cookie|credential/i;
+	/authorization|token|secret|password|passwd|api[-_]?key|signature|cookie|credential|verifier|device_code/i;
 
 /** Values found and redacted inside strings */
 const SECRET_VALUES: RegExp[] = [

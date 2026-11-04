@@ -33,9 +33,23 @@ export const OTHER_CODES = [
 	'service_unavailable'
 ] as const;
 
+/**
+ * Codes only the login routes return (§3-6). Never stop codes — `login` waits, slows down or exits 1.
+ * Names follow RFC 8628 §3.5 and RFC 6749 §5.2.
+ */
+export const LOGIN_CODES = [
+	'authorization_pending',
+	'slow_down',
+	'access_denied',
+	'expired_token',
+	'invalid_grant',
+	'device_rate_limited'
+] as const;
+
 export type StopCode = (typeof STOP_CODES)[number];
 export type TaskCode = (typeof TASK_CODES)[number];
-export type ServerErrorCode = StopCode | TaskCode | (typeof OTHER_CODES)[number];
+export type LoginCode = (typeof LOGIN_CODES)[number];
+export type ServerErrorCode = StopCode | TaskCode | LoginCode | (typeof OTHER_CODES)[number];
 
 export function isStopCode(code: unknown): code is StopCode {
 	return typeof code === 'string' && (STOP_CODES as readonly string[]).includes(code);
@@ -162,6 +176,88 @@ export function isTrustedLiveUrl(liveUrl: string, apiUrl: string): boolean {
 		live.password === ''
 	);
 }
+
+// ── Browser login (§3-6) ──────────────────────────────────────
+
+/** Lifetime of a login request — loopback or device. The server's `expires_in` is authoritative but the CLI caps waits here */
+export const LOGIN_REQUEST_EXPIRES_S = 900;
+/** Device flow polling interval when the server omits `interval` (RFC 8628 §3.2) */
+export const DEVICE_POLL_INTERVAL_S = 5;
+/** Added to the interval on `slow_down`, for that and every later request (RFC 8628 §3.5) */
+export const DEVICE_SLOW_DOWN_STEP_S = 5;
+/** Cap on a server-chosen polling interval, so a bad value cannot stall `login` */
+export const DEVICE_POLL_INTERVAL_MAX_S = 60;
+
+/** Loopback redirect host — an IP literal, not `localhost`, which may resolve elsewhere (RFC 8252 §7.3) */
+export const LOOPBACK_REDIRECT_HOST = '127.0.0.1';
+export const LOOPBACK_CALLBACK_PATH = '/callback';
+/** PKCE method — `plain` is not accepted (RFC 7636 §4.2) */
+export const CODE_CHALLENGE_METHOD = 'S256';
+
+/** `user_code` characters: consonants only, no digits or vowels, nothing easily confused (RFC 8628 §6.1) */
+export const USER_CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
+/** `XXXX-XXXX` after normalization */
+export const USER_CODE_PATTERN = /^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/;
+
+/** Upper-cases and strips spaces and hyphens, then re-inserts the middle hyphen. Returns null if it is not a user code */
+export function normalizeUserCode(input: string): string | null {
+	const raw = input.toUpperCase().replace(/[\s-]/g, '');
+	if (raw.length !== 8) return null;
+	const code = `${raw.slice(0, 4)}-${raw.slice(4)}`;
+	return USER_CODE_PATTERN.test(code) ? code : null;
+}
+
+/**
+ * Whether a server-provided approval URL (`authorize_url`, `verification_uri`, `verification_uri_complete`) may be
+ * shown and opened in a browser. Returns the parsed `href` to use, or null. `https:` only (`http:` only when `apiUrl`
+ * is loopback http), no credentials. The host may differ from `apiUrl` — the token never goes to this URL.
+ * Opening passes through `cmd /c start` on Windows, which expands `%VAR%` even inside quotes and treats `^` and `"`
+ * specially, so the re-serialized `href` must also match LOGIN_URL_SAFE_CHARS — no `%`, `^`, `"`, `!` or spaces.
+ */
+export function isOpenableLoginUrl(url: unknown, apiUrl: string): string | null {
+	if (typeof url !== 'string') return null;
+	let parsed: URL;
+	let api: URL;
+	try {
+		parsed = new URL(url);
+		api = new URL(apiUrl);
+	} catch {
+		return null;
+	}
+	const secure = parsed.protocol === 'https:';
+	const loopback =
+		parsed.protocol === 'http:' &&
+		api.protocol === 'http:' &&
+		LOOPBACK_HOSTNAMES.includes(api.hostname);
+	if (!secure && !loopback) return null;
+	if (parsed.username !== '' || parsed.password !== '') return null;
+	return LOGIN_URL_SAFE_CHARS.test(parsed.href) ? parsed.href : null;
+}
+
+/** Outcome appended to `result_url` as `?result=` — the only thing the redirect carries */
+export type LoginOutcome = 'ok' | 'denied' | 'failed';
+
+/**
+ * The result page the loopback callback may redirect to, or null (the callback answers with its own page).
+ * It must pass `isOpenableLoginUrl`, share the approval page's origin and contain no `?` or `#` (not even an empty
+ * one, which `URL` keeps in `href` and would break the appended `?result=`), so the
+ * redirect target is fixed by the server's start response and never by the callback request (RFC 9700 §4.11).
+ */
+export function loginResultUrl(
+	resultUrl: unknown,
+	authorizeUrl: string,
+	apiUrl: string
+): string | null {
+	const href = isOpenableLoginUrl(resultUrl, apiUrl);
+	if (href === null) return null;
+	const parsed = new URL(href);
+	if (parsed.origin !== new URL(authorizeUrl).origin) return null;
+	if (/[?#]/.test(href)) return null;
+	return href;
+}
+
+/** Characters an approval URL may contain. Approval URLs carry only a request id or a user code, so nothing needs percent-encoding */
+export const LOGIN_URL_SAFE_CHARS = /^[A-Za-z0-9\-._~:/?#@&=+,;]+$/;
 
 // ── Worker sync (§3-4) ───────────────────────────────────────
 
@@ -353,6 +449,68 @@ export interface DeleteWorkerResponse {
 	complete: boolean;
 	quota: Quota | null;
 	poll?: Poll;
+}
+
+/** Sent with every login start (§3-6). Shown on the approval page and used as the new host's name */
+export interface LoginClient {
+	/** PC host name, cut to 1–50 characters */
+	name: string;
+	/** `<os>-<arch>`, as in sync (§3-4) */
+	platform: string;
+	cli_version: string;
+}
+
+/** `POST /api/v1/cli/authorize` — loopback start (§3-6 A) */
+export interface AuthorizeRequest {
+	client: LoginClient;
+	/** Host this PC last used. Only a hint for the approval default; ignored unless the approver owns it */
+	previous_host_id?: string;
+	/** Port of the CLI's `127.0.0.1` callback server, 1024–65535 */
+	redirect_port: number;
+	state: string;
+	/** base64url(SHA-256(code_verifier)) */
+	code_challenge: string;
+	code_challenge_method: typeof CODE_CHALLENGE_METHOD;
+}
+
+export interface AuthorizeResponse {
+	success: true;
+	/** Approval page — check with `isOpenableLoginUrl` before showing or opening it */
+	authorize_url: string;
+	/** Result page the callback redirects the browser to. Absent on older servers — check with `loginResultUrl` */
+	result_url?: string;
+	expires_in: number;
+}
+
+/** `POST /api/v1/cli/device` — device start (§3-6 B). No `previous_host_id`: the request is unauthenticated */
+export interface DeviceCodeRequest {
+	client: LoginClient;
+}
+
+export interface DeviceCodeResponse {
+	success: true;
+	device_code: string;
+	user_code: string;
+	verification_uri: string;
+	/** Optional. The CLI still prints `user_code` alongside it (RFC 8628 §3.3.1) */
+	verification_uri_complete?: string;
+	expires_in: number;
+	/** Seconds between token requests; DEVICE_POLL_INTERVAL_S when absent */
+	interval?: number;
+}
+
+/** `POST /api/v1/cli/token` — exchange (§3-6 C) */
+export type TokenRequest =
+	| { grant_type: 'authorization_code'; code: string; code_verifier: string }
+	| { grant_type: 'device_code'; device_code: string };
+
+/** Returned once. The CLI confirms with `GET /host` before saving the token, as for a pasted one */
+export interface TokenResponse {
+	success: true;
+	token: string;
+	host: { id: string; name: string; created_at: string };
+	/** true: a new host was created; false: an existing host's token was rotated */
+	created: boolean;
 }
 
 /** Report body — docs/design/13_task.md §5 plus the pull worker's lease_id (§3-3) */

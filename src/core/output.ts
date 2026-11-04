@@ -79,6 +79,14 @@ export class Output implements OutputPort {
 		}
 	}
 
+	/**
+	 * With `--json`, one progress line to stdout before the result (`login_pending`, docs/design/15_cli.md §7-1).
+	 * Does not count as the result, so a later error document is still written. Does nothing without `--json`
+	 */
+	event(data: unknown): void {
+		if (this.json) this.stdout.write(JSON.stringify(data) + '\n');
+	}
+
 	/** Human text to stdout — when the result itself is text, like help */
 	print(text: string): void {
 		this.writeOut(text.endsWith('\n') ? text : text + '\n');

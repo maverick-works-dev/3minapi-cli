@@ -127,7 +127,7 @@ export function rememberQuota(
 export function stopHint(reason: StopReason): string {
 	switch (reason) {
 		case 'host_token_invalid':
-			return "The host token was revoked or the host was deleted. Issue a new token on the dashboard and run '3minapi login'.";
+			return "The host token was revoked or the host was deleted. Run '3minapi login' to approve this PC again (if THREEMINAPI_TOKEN is set, unset it or set a valid token).";
 		case 'no_subscription':
 			return 'There is no active subscription for this account. Subscribe on the dashboard, then run the command again.';
 		case 'quota_exhausted':
